@@ -20,6 +20,7 @@ export const OBRAS_DATA: Obra[] = [
   { id: 'g-3', title: 'Galpón 3', category: 'Galpones', src: '/obras/Galpones/3g.png' },
 
   // Taller
+  { id: 't-9', title: 'Envío a Trenque Lauquen, Buenos Aires', category: 'Taller', src: '/obras/Taller/trenque-lauquen.jpeg' },
   { id: 't-1', title: 'Trabajo en Taller 1', category: 'Taller', src: '/obras/Taller/4d.jpg' },
   { id: 't-2', title: 'Trabajo en Taller 2', category: 'Taller', src: '/obras/Taller/5d.jpg' },
   { id: 't-3', title: 'Trabajo en Taller 3', category: 'Taller', src: '/obras/Taller/6d.png' },

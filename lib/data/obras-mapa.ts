@@ -43,6 +43,7 @@ export interface DestinoObra {
   distanciaKm: number
   estructuras: string[]
   tipoEstructura?: string
+  imagen?: string
   labelOffset?: {
     x?: number
     y?: number
@@ -148,15 +149,17 @@ export const DESTINOS_OBRAS: DestinoObra[] = [
     id: "trenque-lauquen",
     ciudad: "Trenque Lauquen",
     provincia: "Buenos Aires",
-    obras: 1,
-    coordenadas: { lat: -35.9725, lng: -62.7344 },
+    obras: 2,
+    coordenadas: { lat: -35.9736, lng: -62.7311 },
     svgCoords: { x: 320.9, y: 331.6 },
     pathD: "M 525.6 121.7 Q 385.5 189.8 320.9 331.6",
     distanciaKm: 1340,
     estructuras: [
       "Tinglado 20x30m a 2 Aguas",
+      "Nuevo envío — Estructura reticulada (Dic. 2026)",
     ],
-    tipoEstructura: "Tinglado 20x30m a 2 Aguas",
+    tipoEstructura: "Tinglados Reticulados (2 Obras)",
+    imagen: "/obras/Taller/trenque-lauquen.jpeg",
   },
   {
     id: "villa-regina",

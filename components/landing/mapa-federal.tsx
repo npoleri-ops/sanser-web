@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
+import Image from "next/image"
 import { motion, useInView } from "framer-motion"
 import {
   Truck,
@@ -322,6 +323,8 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
 
                     const orderIndex = getOrderIndex(destino.id)
                     const pinDelay = 0.2 + orderIndex * 0.35 + 0.65
+                    const labelText = `${destino.ciudad} (${destino.obras})`
+                    const pillWidth = Math.max(72, Math.ceil(labelText.length * 4.8 + 14))
 
                     return (
                       <motion.g
@@ -379,9 +382,9 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
                         {/* Etiqueta compacta en el mapa (Diseño y tipografía armonizados) */}
                         <g transform={`translate(${x + (destino.labelOffset?.x ?? 0)}, ${y + (destino.labelOffset?.y ?? -12)})`}>
                           <rect
-                            x="-36"
+                            x={-pillWidth / 2}
                             y="-14"
-                            width="72"
+                            width={pillWidth}
                             height="16"
                             rx="8"
                             fill="#12151e"
@@ -397,7 +400,7 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
                             fontWeight="600"
                             fontFamily="monospace"
                           >
-                            {destino.ciudad} ({destino.obras})
+                            {labelText}
                           </text>
                         </g>
                       </motion.g>
@@ -525,6 +528,21 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
                       {activeDestino.obras === 1 ? "1 Obra" : `${activeDestino.obras} Obras`}
                     </span>
                   </div>
+
+                  {/* Foto del envío si existe */}
+                  {activeDestino.imagen && (
+                    <div className="mt-2.5 overflow-hidden rounded-lg border border-border/50 bg-black/40">
+                      <div className="relative h-24 w-full sm:h-28">
+                        <Image
+                          src={activeDestino.imagen}
+                          alt={`Envío a ${activeDestino.ciudad}, ${activeDestino.provincia}`}
+                          fill
+                          sizes="260px"
+                          className="object-cover"
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {/* Desglose de obras con viñetas limpias */}
                   <div className="mt-2 space-y-1 text-xs font-mono">
