@@ -26,16 +26,6 @@ const FOTO_RESPALDO: Record<string, string> = {
   "villa-regina": "/obras/Taller/4t.jpg",
 }
 
-interface CropTargetApi {
-  fromElement(element: Element): Promise<unknown>
-}
-
-declare global {
-  interface Window {
-    CropTarget?: CropTargetApi
-  }
-}
-
 function elegirFormatoGrabacion(): { mimeType: string; extension: "mp4" | "webm" } {
   if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("video/mp4")) {
     return { mimeType: "video/mp4", extension: "mp4" }
@@ -154,8 +144,8 @@ export default function ReelMapaPage() {
     setFase("intro")
   }
 
-  // Recorta la captura de pantalla al marco 9:16 usando un canvas (fallback de Region Capture).
-  const crearStreamRecortado = useCallback((displayStream: MediaStream) => {
+  // Recorta siempre la captura al marco 9:16 y la reescala a un canvas fijo de 1080x1920.
+  const crearStreamRecortado = useCallback(async (displayStream: MediaStream) => {
     const marco = marcoRef.current
     if (!marco) throw new Error("No se encontró el marco 9:16 para recortar la grabación.")
 
@@ -165,6 +155,23 @@ export default function ReelMapaPage() {
     video.playsInline = true
     void video.play()
 
+    // Esperamos el primer frame de la captura para no arrancar con el canvas vacío.
+    await new Promise<void>((resolve) => {
+      if (video.readyState >= 2) {
+        resolve()
+        return
+      }
+      let resuelto = false
+      const terminar = () => {
+        if (resuelto) return
+        resuelto = true
+        video.onloadeddata = null
+        resolve()
+      }
+      video.onloadeddata = terminar
+      window.setTimeout(terminar, 2500)
+    })
+
     const canvas = document.createElement("canvas")
     canvas.width = 1080
     canvas.height = 1920
@@ -172,6 +179,7 @@ export default function ReelMapaPage() {
     if (!ctx) throw new Error("No se pudo preparar el canvas de grabación.")
 
     const dibujar = () => {
+      // Coordenadas exactas del marco en la pestaña, escaladas al tamaño real del video capturado.
       const rect = marco.getBoundingClientRect()
       const anchoVideo = video.videoWidth || window.innerWidth
       const altoVideo = video.videoHeight || window.innerHeight
@@ -183,6 +191,7 @@ export default function ReelMapaPage() {
       const altoRecorte = Math.min(altoVideo - sy, rect.height * escalaY)
 
       if (video.readyState >= 2 && anchoRecorte > 0 && altoRecorte > 0) {
+        // El canvas 1080x1920 se llena por completo: no hay márgenes ni letterboxing.
         ctx.drawImage(video, sx, sy, anchoRecorte, altoRecorte, 0, 0, canvas.width, canvas.height)
       }
       animationFrameRef.current = requestAnimationFrame(dibujar)
@@ -207,7 +216,9 @@ export default function ReelMapaPage() {
         video: {
           displaySurface: "browser",
           frameRate: { ideal: 30, max: 30 },
-        },
+          // Evita que Chrome/Edge dibujen el puntero dentro de la captura.
+          cursor: "never",
+        } as MediaTrackConstraints,
         audio: false,
         preferCurrentTab: true,
       } as DisplayMediaStreamOptions & { preferCurrentTab: boolean })
@@ -216,26 +227,16 @@ export default function ReelMapaPage() {
       const videoTrack = displayStream.getVideoTracks()[0]
       if (!videoTrack) throw new Error("No se recibió la imagen de la pestaña para grabar.")
 
-      // Region Capture recorta el track al marco si Chrome/Edge lo soportan.
-      let salida: MediaStream = displayStream
-      const cropApi = typeof window !== "undefined" ? window.CropTarget : undefined
-
-      if (cropApi?.fromElement && marcoRef.current) {
-        try {
-          const cropTarget = await cropApi.fromElement(marcoRef.current)
-          await videoTrack.applyConstraints({
-            cropTo: cropTarget,
-          } as unknown as MediaTrackConstraints)
-        } catch {
-          salida = crearStreamRecortado(displayStream)
-        }
-      } else {
-        salida = crearStreamRecortado(displayStream)
+      // Si se comparte una ventana/pantalla completa, el recorte no coincide con el marco.
+      const superficie = videoTrack.getSettings().displaySurface
+      if (superficie && superficie !== "browser") {
+        displayStream.getTracks().forEach((track) => track.stop())
+        throw new Error("Seleccioná la pestaña actual (This tab) para grabar el Reel en 9:16.")
       }
 
-      if (salida !== displayStream) {
-        canvasStreamRef.current = salida
-      }
+      // Siempre recortamos por canvas: el archivo final sale 1080x1920, sin márgenes.
+      const salida = await crearStreamRecortado(displayStream)
+      canvasStreamRef.current = salida
 
       const { mimeType, extension } = elegirFormatoGrabacion()
       const recorder = new MediaRecorder(salida, {
@@ -300,7 +301,11 @@ export default function ReelMapaPage() {
   }
 
   return (
-    <main className="relative flex min-h-svh flex-col items-center justify-center gap-4 overflow-hidden bg-[#07080c] px-3 py-4">
+    <main
+      className={`relative flex min-h-svh flex-col items-center justify-center gap-4 overflow-hidden bg-[#07080c] px-3 py-4 ${
+        grabando ? "cursor-none [&_*]:cursor-none" : ""
+      }`}
+    >
       {/* Ambiente institucional detrás del marco */}
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_60%_45%_at_50%_0%,rgba(249,115,22,0.1),transparent_70%)]" />
       <div className="pointer-events-none fixed -bottom-32 -left-32 size-96 rounded-full bg-[#f97316]/5 blur-3xl" />
@@ -309,7 +314,9 @@ export default function ReelMapaPage() {
       {/* Marco vertical 9:16 para grabar el Reel */}
       <div
         ref={marcoRef}
-        className="relative aspect-[9/16] overflow-hidden rounded-[28px] border border-border/60 bg-[#0d0f15] shadow-[0_30px_90px_rgba(0,0,0,0.85)]"
+        className={`relative aspect-[9/16] overflow-hidden rounded-[28px] border border-border/60 bg-[#0d0f15] shadow-[0_30px_90px_rgba(0,0,0,0.85)] ${
+          grabando ? "cursor-none" : ""
+        }`}
         style={{ width: "min(92vw, calc(82svh * 9 / 16), 520px)" }}
       >
         <div className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(ellipse_85%_40%_at_50%_-5%,rgba(249,115,22,0.14),transparent_70%)]" />
@@ -440,7 +447,7 @@ export default function ReelMapaPage() {
                     </div>
                   </div>
                   <p className="mt-2.5 border-t border-border/30 pt-2 font-mono text-[10px] uppercase tracking-[0.18em] text-gray-300">
-                    {TOTAL_OBRAS} obras · {TOTAL_DESTINOS} destinos · {PROVINCIAS_ALCANZADAS} provincias
+                    Envíos a todo el país
                   </p>
                 </div>
               </div>
@@ -493,24 +500,11 @@ export default function ReelMapaPage() {
         </button>
       </div>
 
-      {/* Espacio reservado para que el marco no se mueva al aparecer el estado de grabación */}
-      <div className="flex min-h-5 items-center justify-center">
-        {grabando ? (
-          <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-gray-400">
-            <span className="size-2 animate-pulse rounded-full bg-red-500" />
-            Grabando Reel · se descarga al finalizar
-          </div>
-        ) : errorGrabacion ? (
-          <p role="alert" className="max-w-md text-center font-mono text-[11px] text-red-400">
-            {errorGrabacion}
-          </p>
-        ) : (
-          <span className="invisible inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
-            <span className="size-2 rounded-full" />
-            Grabando Reel · se descarga al finalizar
-          </span>
-        )}
-      </div>
+      {errorGrabacion && (
+        <p role="alert" className="max-w-md text-center font-mono text-[11px] text-red-400">
+          {errorGrabacion}
+        </p>
+      )}
     </main>
   )
 }
