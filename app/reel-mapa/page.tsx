@@ -36,6 +36,22 @@ function elegirFormatoGrabacion(): { mimeType: string; extension: "mp4" | "webm"
   return { mimeType: "video/webm", extension: "webm" }
 }
 
+// 10 Mbps para conservar nitidez en textos y bordes; si el navegador lo rechaza, bajamos.
+const BITRATE_REEL = 10_000_000
+
+function crearGrabador(stream: MediaStream, mimeType: string): MediaRecorder {
+  const opciones = { mimeType, videoBitsPerSecond: BITRATE_REEL }
+  try {
+    return new MediaRecorder(stream, opciones)
+  } catch {
+    try {
+      return new MediaRecorder(stream, { mimeType })
+    } catch {
+      return new MediaRecorder(stream)
+    }
+  }
+}
+
 export default function ReelMapaPage() {
   const [fase, setFase] = useState<Fase>("idle")
   const [indice, setIndice] = useState(0)
@@ -144,7 +160,7 @@ export default function ReelMapaPage() {
     setFase("intro")
   }
 
-  // Recorta siempre la captura al marco 9:16 y la reescala a un canvas fijo de 1080x1920.
+  // Recorta siempre la captura al marco 9:16 y la reescala a un canvas de hasta 1080x1920.
   const crearStreamRecortado = useCallback(async (displayStream: MediaStream) => {
     const marco = marcoRef.current
     if (!marco) throw new Error("No se encontró el marco 9:16 para recortar la grabación.")
@@ -172,11 +188,26 @@ export default function ReelMapaPage() {
       window.setTimeout(terminar, 2500)
     })
 
+    // Medimos el marco una vez para fijar el tamaño de salida sin estirar de más el origen.
+    const rectInicial = marco.getBoundingClientRect()
+    const escalaInicialX = (video.videoWidth || window.innerWidth) / window.innerWidth
+    const anchoRecorteInicial = Math.max(1, rectInicial.width * escalaInicialX)
+
+    // Salida ideal 1080x1920. Si el recorte real tiene menos píxeles, escalamos como máximo 2x
+    // para no perder nitidez, manteniendo siempre la relación 9:16.
+    const factorSalida = Math.min(1080 / anchoRecorteInicial, 2)
+    const anchoSalida = Math.max(2, Math.round(anchoRecorteInicial * factorSalida) & ~1)
+    const altoSalida = Math.max(2, Math.round((anchoSalida * 1920) / 1080) & ~1)
+
     const canvas = document.createElement("canvas")
-    canvas.width = 1080
-    canvas.height = 1920
+    canvas.width = anchoSalida
+    canvas.height = altoSalida
     const ctx = canvas.getContext("2d")
     if (!ctx) throw new Error("No se pudo preparar el canvas de grabación.")
+
+    // Suavizado de alta calidad: evita bordes duros y textos pixelados al reescalar.
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = "high"
 
     const dibujar = () => {
       // Coordenadas exactas del marco en la pestaña, escaladas al tamaño real del video capturado.
@@ -191,7 +222,7 @@ export default function ReelMapaPage() {
       const altoRecorte = Math.min(altoVideo - sy, rect.height * escalaY)
 
       if (video.readyState >= 2 && anchoRecorte > 0 && altoRecorte > 0) {
-        // El canvas 1080x1920 se llena por completo: no hay márgenes ni letterboxing.
+        // El canvas se llena por completo: no hay márgenes ni letterboxing.
         ctx.drawImage(video, sx, sy, anchoRecorte, altoRecorte, 0, 0, canvas.width, canvas.height)
       }
       animationFrameRef.current = requestAnimationFrame(dibujar)
@@ -215,6 +246,9 @@ export default function ReelMapaPage() {
       const displayStream = await navigator.mediaDevices.getDisplayMedia({
         video: {
           displaySurface: "browser",
+          // Pedimos la mayor resolución posible para que el recorte 9:16 no salga blando.
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
           frameRate: { ideal: 30, max: 30 },
           // Evita que Chrome/Edge dibujen el puntero dentro de la captura.
           cursor: "never",
@@ -239,10 +273,7 @@ export default function ReelMapaPage() {
       canvasStreamRef.current = salida
 
       const { mimeType, extension } = elegirFormatoGrabacion()
-      const recorder = new MediaRecorder(salida, {
-        mimeType,
-        videoBitsPerSecond: 8_000_000,
-      })
+      const recorder = crearGrabador(salida, mimeType)
       recorderRef.current = recorder
       chunksRef.current = []
 
