@@ -21,6 +21,12 @@ import { cn } from "@/lib/utils"
 
 interface MapaFederalProps {
   onGoEditor?: () => void
+  /** "reel" oculta el encabezado y estira el mapa para grabar en vertical 9:16 */
+  variant?: "default" | "reel"
+  /** Destino resaltado desde afuera (recorrido automático del reel) */
+  activeDestinoId?: string | null
+  /** Vista final del recorrido: todos los destinos y rutas activos */
+  finalView?: boolean
 }
 
 /**
@@ -50,7 +56,13 @@ function getTooltipStyle(x: number, y: number) {
   }
 }
 
-export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
+export function MapaFederal({
+  onGoEditor,
+  variant = "default",
+  activeDestinoId = null,
+  finalView = false,
+}: MapaFederalProps = {}) {
+  const isReel = variant === "reel"
   const [meses, setMeses] = useState<number>(() => getMesesActividad())
   const [selectedDestino, setSelectedDestino] = useState<DestinoObra | null>(null)
   const [hoveredDestino, setHoveredDestino] = useState<DestinoObra | null>(null)
@@ -75,7 +87,12 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
     prevInView.current = isInView
   }, [isInView])
 
-  const activeDestino = hoveredDestino || selectedDestino
+  // En modo reel el destino lo controla el recorrido; en la landing, el mouse o el clic.
+  const reelDestino = activeDestinoId
+    ? DESTINOS_OBRAS.find((d) => d.id === activeDestinoId) ?? null
+    : null
+  const activeDestino = isReel ? reelDestino : hoveredDestino || selectedDestino
+  const highlightAll = isReel && finalView
 
   // Provincias con presencia activa para resaltarlas con sutil tono
   const provinciasActivas = new Set([
@@ -95,7 +112,12 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
     <section
       id="envios"
       ref={sectionRef}
-      className="relative border-b border-border bg-[#0d0f15] py-20 lg:py-28 overflow-hidden"
+      className={cn(
+        "relative overflow-hidden",
+        isReel
+          ? "flex h-full w-full flex-col justify-center border-0 bg-transparent py-0"
+          : "border-b border-border bg-[#0d0f15] py-20 lg:py-28"
+      )}
     >
       {/* Background radial glow effects */}
       <div className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(ellipse_80%_50%_at_50%_-10%,rgba(249,115,22,0.12),transparent_70%)]" />
@@ -112,8 +134,14 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
         }}
       />
 
-      <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6">
+      <div
+        className={cn(
+          "relative z-10 mx-auto",
+          isReel ? "h-full w-full max-w-none px-0" : "max-w-7xl px-4 sm:px-6"
+        )}
+      >
         {/* ENCABEZADO CENTRADO CON MÉTRICA SIMÉTRICA */}
+        {!isReel && (
         <div className="mx-auto max-w-3xl text-center">
           <span className="inline-flex items-center gap-2 rounded-full border border-[#F97316]/30 bg-[#1e2330] px-3.5 py-1 font-mono text-[11px] uppercase tracking-[0.2em] text-[#F97316]">
             <Truck className="size-3.5" />
@@ -162,18 +190,40 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
             </div>
           </div>
         </div>
+        )}
 
         {/* MAPA FEDERAL: CUADRO PRINCIPAL CENTRADO */}
-        <div className="mt-12 mx-auto max-w-4xl w-full">
-          <div className="relative rounded-2xl border border-border/70 bg-[#0f121a] p-4 sm:p-8 shadow-2xl shadow-black/80 overflow-hidden">
+        <div
+          className={cn(
+            "mx-auto w-full",
+            isReel ? "h-full max-w-none" : "mt-12 max-w-4xl"
+          )}
+        >
+          <div
+            className={cn(
+              "relative overflow-hidden rounded-2xl border bg-[#0f121a] shadow-2xl shadow-black/80",
+              isReel
+                ? "flex h-full w-full items-center justify-center border-border/50 p-2"
+                : "border-border/70 p-4 sm:p-8"
+            )}
+          >
             {/* Technical HUD tag */}
-            <div className="pointer-events-none absolute top-4 left-4 sm:top-5 sm:left-6 flex items-center gap-2 font-mono text-[11px] text-muted-foreground uppercase tracking-widest">
-              <Compass className="size-3.5 text-[#F97316]" />
-              <span>Mapa Federal de Entregas</span>
-            </div>
+            {!isReel && (
+              <div className="pointer-events-none absolute top-4 left-4 sm:top-5 sm:left-6 flex items-center gap-2 font-mono text-[11px] text-muted-foreground uppercase tracking-widest">
+                <Compass className="size-3.5 text-[#F97316]" />
+                <span>Mapa Federal de Entregas</span>
+              </div>
+            )}
 
             {/* CONTENEDOR DEL MAPA CON ASPECT RATIO EXACTO PARA POPOVERS RELATIVOS */}
-            <div className="relative mx-auto mt-8 sm:mt-10 w-full max-w-[540px] aspect-[2/3]">
+            <div
+              className={cn(
+                "relative mx-auto w-full",
+                isReel
+                  ? "h-full max-w-none"
+                  : "mt-8 aspect-[2/3] max-w-[540px] sm:mt-10"
+              )}
+            >
               <svg
                 viewBox="0 0 600 900"
                 className="w-full h-full select-none cursor-default"
@@ -199,14 +249,15 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
                   {PROVINCIAS_ARGENTINA.map((prov) => {
                     const isActiva = provinciasActivas.has(prov.id)
                     const isOrigen = prov.id === "misiones"
-                    const isDestinoActivo =
-                      activeDestino &&
-                      (prov.id.includes(activeDestino.id) ||
-                        (activeDestino.provincia === "Buenos Aires" && prov.id === "buenos-aires") ||
-                        (activeDestino.provincia === "Córdoba" && prov.id === "cordoba") ||
-                        (activeDestino.provincia === "San Juan" && prov.id === "san-juan") ||
-                        (activeDestino.provincia === "Mendoza" && prov.id === "mendoza") ||
-                        (activeDestino.provincia === "Río Negro" && prov.id === "rio-negro"))
+                    const isDestinoActivo = highlightAll
+                      ? provinciasActivas.has(prov.id)
+                      : activeDestino &&
+                        (prov.id.includes(activeDestino.id) ||
+                          (activeDestino.provincia === "Buenos Aires" && prov.id === "buenos-aires") ||
+                          (activeDestino.provincia === "Córdoba" && prov.id === "cordoba") ||
+                          (activeDestino.provincia === "San Juan" && prov.id === "san-juan") ||
+                          (activeDestino.provincia === "Mendoza" && prov.id === "mendoza") ||
+                          (activeDestino.provincia === "Río Negro" && prov.id === "rio-negro"))
 
                     return (
                       <path
@@ -250,10 +301,14 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
                   {DESTINOS_OBRAS.map((destino) => {
                     const isHighVolume = destino.obras >= 2
                     const isTargeted = activeDestino?.id === destino.id
+                    const isHighlighted = isTargeted || highlightAll
+                    // En modo reel, atenuamos las rutas que no son la protagonista del momento
+                    const isDimmed = isReel && !!activeDestino && !isHighlighted
 
                     // Orden escalonado: San Juan (índice 0) comienza primero, luego las demás localidades
                     const orderIndex = getOrderIndex(destino.id)
-                    const drawDelay = 0.2 + orderIndex * 0.35
+                    const drawDelay = isReel ? 0.1 + orderIndex * 0.12 : 0.2 + orderIndex * 0.35
+                    const routeOpacity = isHighlighted ? 0.95 : isDimmed ? 0.22 : 0.75
 
                     return (
                       <g key={`route-${destino.id}`} className="transition-all duration-300">
@@ -262,14 +317,14 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
                           d={destino.pathD}
                           fill="none"
                           stroke="#f97316"
-                          strokeWidth={isTargeted ? "2.6" : "1.8"}
-                          strokeOpacity={isTargeted ? 0.95 : 0.75}
+                          strokeWidth={isHighlighted ? "2.6" : "1.8"}
+                          strokeOpacity={routeOpacity}
                           strokeLinecap="round"
                           filter="url(#glow-standard)"
                           initial={{ pathLength: 0, opacity: 0 }}
                           animate={
                             isInView
-                              ? { pathLength: 1, opacity: isTargeted ? 0.95 : 0.75 }
+                              ? { pathLength: 1, opacity: routeOpacity }
                               : { pathLength: 0, opacity: 0 }
                           }
                           transition={{
@@ -321,12 +376,16 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
                 <g id="destinos-layer" key={`pins-${animationKey}`}>
                   {DESTINOS_OBRAS.map((destino) => {
                     const isTargeted = activeDestino?.id === destino.id
+                    const isHighlighted = isTargeted || highlightAll
                     const { x, y } = destino.svgCoords
 
                     const orderIndex = getOrderIndex(destino.id)
-                    const pinDelay = 0.2 + orderIndex * 0.35 + 0.65
+                    const pinDelay = isReel ? 0.25 + orderIndex * 0.12 : 0.2 + orderIndex * 0.35 + 0.65
                     const labelText = `${destino.ciudad} (${destino.obras})`
-                    const pillWidth = Math.max(72, Math.ceil(labelText.length * 4.8 + 14))
+                    const pillWidth = Math.max(
+                      isReel ? 78 : 72,
+                      Math.ceil(labelText.length * (isReel ? 5.2 : 4.8) + 14)
+                    )
 
                     return (
                       <motion.g
@@ -340,34 +399,42 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
                           stiffness: 280,
                           damping: 22,
                         }}
-                        className="cursor-pointer group"
+                        className={isReel ? "cursor-default" : "cursor-pointer group"}
                         onMouseEnter={() => {
+                          if (isReel) return
                           setHoveredDestino(destino)
                           setShowOrigenInfo(false)
                         }}
-                        onMouseLeave={() => setHoveredDestino(null)}
+                        onMouseLeave={() => {
+                          if (isReel) return
+                          setHoveredDestino(null)
+                        }}
                         onClick={(e) => {
+                          if (isReel) return
                           e.stopPropagation()
                           setShowOrigenInfo(false)
                           setSelectedDestino((curr) => (curr?.id === destino.id ? null : destino))
                         }}
                         onTouchStart={(e) => {
+                          if (isReel) return
                           e.stopPropagation()
                           setShowOrigenInfo(false)
                           setSelectedDestino(destino)
                         }}
-                        tabIndex={0}
-                        role="button"
-                        aria-label={`Ver información de ${destino.ciudad}, ${destino.provincia}`}
+                        tabIndex={isReel ? -1 : 0}
+                        role={isReel ? undefined : "button"}
+                        aria-label={
+                          isReel ? undefined : `Ver información de ${destino.ciudad}, ${destino.provincia}`
+                        }
                       >
                         {/* Halo estático suave unificado */}
                         <circle
                           cx={x}
                           cy={y}
-                          r={isTargeted ? "11" : "8"}
+                          r={isHighlighted ? "11" : "8"}
                           fill="rgba(249,115,22,0.2)"
                           stroke="#f97316"
-                          strokeWidth={isTargeted ? "1.6" : "1"}
+                          strokeWidth={isHighlighted ? "1.6" : "1"}
                           className="transition-all duration-200"
                         />
 
@@ -390,15 +457,15 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
                             height="16"
                             rx="8"
                             fill="#12151e"
-                            stroke={isTargeted ? "#f97316" : "#2a3346"}
-                            strokeWidth={isTargeted ? "1.2" : "0.8"}
+                            stroke={isHighlighted ? "#f97316" : "#2a3346"}
+                            strokeWidth={isHighlighted ? "1.2" : "0.8"}
                           />
                           <text
                             x="0"
                             y="-3"
                             textAnchor="middle"
-                            fill={isTargeted ? "#f97316" : "#e2e8f0"}
-                            fontSize="7.8"
+                            fill={isHighlighted ? "#f97316" : "#e2e8f0"}
+                            fontSize={isReel ? "8.6" : "7.8"}
                             fontWeight="600"
                             fontFamily="monospace"
                           >
@@ -417,25 +484,31 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
                   initial={{ scale: 0, opacity: 0 }}
                   animate={isInView ? { scale: 1, opacity: 1 } : { scale: 0, opacity: 0 }}
                   transition={{ duration: 0.4, type: "spring", stiffness: 300, damping: 20 }}
-                  className="cursor-pointer"
+                  className={isReel ? "cursor-default" : "cursor-pointer"}
                   onMouseEnter={() => {
+                    if (isReel) return
                     setShowOrigenInfo(true)
                     setHoveredDestino(null)
                   }}
-                  onMouseLeave={() => setShowOrigenInfo(false)}
+                  onMouseLeave={() => {
+                    if (isReel) return
+                    setShowOrigenInfo(false)
+                  }}
                   onClick={(e) => {
+                    if (isReel) return
                     e.stopPropagation()
                     setSelectedDestino(null)
                     setShowOrigenInfo((prev) => !prev)
                   }}
                   onTouchStart={(e) => {
+                    if (isReel) return
                     e.stopPropagation()
                     setSelectedDestino(null)
                     setShowOrigenInfo(true)
                   }}
-                  role="button"
-                  tabIndex={0}
-                  aria-label="Fábrica Central | Jardín América, Misiones"
+                  role={isReel ? undefined : "button"}
+                  tabIndex={isReel ? -1 : 0}
+                  aria-label={isReel ? undefined : "Fábrica Central | Jardín América, Misiones"}
                 >
                   <title>Fábrica Central | Jardín América, Misiones</title>
 
@@ -491,7 +564,7 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
               </svg>
 
               {/* TOOLTIP FLOTANTE PEGADO A MISIONES (POINTER-EVENTS: NONE PARA NO PARPADEAR) */}
-              {showOrigenInfo && !activeDestino && (
+              {!isReel && showOrigenInfo && !activeDestino && (
                 <div
                   className="pointer-events-none absolute z-30 w-[230px] sm:w-[250px] rounded-xl border border-[#F97316]/60 bg-[#14120f]/95 p-3.5 shadow-2xl shadow-black/90 backdrop-blur-md transition-all duration-200 animate-in fade-in zoom-in-95"
                   style={getTooltipStyle(ORIGEN_SANSER.svgCoords.x, ORIGEN_SANSER.svgCoords.y)}
@@ -512,7 +585,7 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
               )}
 
               {/* TOOLTIP FLOTANTE PEGADO AL NODO DESTINO CON DESGLOSE DE OBRAS (POINTER-EVENTS: NONE) */}
-              {activeDestino && (
+              {!isReel && activeDestino && (
                 <div
                   className="pointer-events-none absolute z-30 w-[230px] sm:w-[260px] rounded-xl border border-[#F97316]/50 bg-[#121520]/95 p-3.5 shadow-2xl shadow-black/90 backdrop-blur-md transition-all duration-200 animate-in fade-in zoom-in-95"
                   style={getTooltipStyle(activeDestino.svgCoords.x, activeDestino.svgCoords.y)}
