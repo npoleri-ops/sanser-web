@@ -1,8 +1,8 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import Image from "next/image"
-import { MapPin, Play, RotateCcw, Truck } from "lucide-react"
+import { Download, Loader2, MapPin, Play, RotateCcw, Truck } from "lucide-react"
 import { MapaFederal } from "@/components/landing/mapa-federal"
 import { Logo } from "@/components/site/logo"
 import {
@@ -12,10 +12,10 @@ import {
   TOTAL_OBRAS,
 } from "@/lib/data/obras-mapa"
 
-type Fase = "idle" | "playing" | "done"
+type Fase = "idle" | "intro" | "playing" | "closing" | "done"
 
-// 2.5 s por destino, tal como se pide para el recorrido del Reel.
-const DURACION_DESTINO_MS = 2500
+// Cada bloque del Reel (intro, destino o cierre) dura 2.5 s.
+const DURACION_BLOQUE_MS = 2500
 
 // Fotografías reales del taller para los envíos que todavía no tienen foto propia cargada.
 const FOTO_RESPALDO: Record<string, string> = {
@@ -26,35 +26,278 @@ const FOTO_RESPALDO: Record<string, string> = {
   "villa-regina": "/obras/Taller/4t.jpg",
 }
 
+interface CropTargetApi {
+  fromElement(element: Element): Promise<unknown>
+}
+
+declare global {
+  interface Window {
+    CropTarget?: CropTargetApi
+  }
+}
+
+function elegirFormatoGrabacion(): { mimeType: string; extension: "mp4" | "webm" } {
+  if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("video/mp4")) {
+    return { mimeType: "video/mp4", extension: "mp4" }
+  }
+  if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("video/webm;codecs=vp9")) {
+    return { mimeType: "video/webm;codecs=vp9", extension: "webm" }
+  }
+  return { mimeType: "video/webm", extension: "webm" }
+}
+
 export default function ReelMapaPage() {
   const [fase, setFase] = useState<Fase>("idle")
   const [indice, setIndice] = useState(0)
+  const [grabando, setGrabando] = useState(false)
+  const [preparandoGrabacion, setPreparandoGrabacion] = useState(false)
+  const [errorGrabacion, setErrorGrabacion] = useState<string | null>(null)
+
+  const marcoRef = useRef<HTMLDivElement>(null)
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const displayStreamRef = useRef<MediaStream | null>(null)
+  const canvasStreamRef = useRef<MediaStream | null>(null)
+  const animationFrameRef = useRef<number | null>(null)
+  const chunksRef = useRef<Blob[]>([])
 
   const destinoActual = fase === "playing" ? DESTINOS_OBRAS[indice] ?? null : null
   const fotoActual = destinoActual
     ? destinoActual.imagen ?? FOTO_RESPALDO[destinoActual.id] ?? "/obras/Taller/1t.jpg"
     : null
+  const enSecuencia = fase === "intro" || fase === "playing" || fase === "closing"
+  const vistaGeneral = fase === "intro" || fase === "closing" || fase === "done"
+  const controlesOcultos = enSecuencia || grabando
 
+  // Precargamos las fotos para que ninguna tarjeta aparezca vacía durante la grabación.
   useEffect(() => {
-    if (fase !== "playing") return
+    const fotos = new Set(
+      DESTINOS_OBRAS.map(
+        (destino) => destino.imagen ?? FOTO_RESPALDO[destino.id] ?? "/obras/Taller/1t.jpg"
+      )
+    )
+    fotos.forEach((src) => {
+      const imagen = new window.Image()
+      imagen.src = src
+    })
+  }, [])
+
+  // Secuencia: resumen inicial (2.5 s) -> 7 destinos (2.5 s c/u) -> cierre (2.5 s).
+  useEffect(() => {
+    if (fase === "idle" || fase === "done") return
 
     const timer = window.setTimeout(() => {
-      if (indice < DESTINOS_OBRAS.length - 1) {
-        setIndice((actual) => actual + 1)
-      } else {
-        setFase("done")
+      if (fase === "intro") {
+        setIndice(0)
+        setFase("playing")
+        return
       }
-    }, DURACION_DESTINO_MS)
+
+      if (fase === "playing") {
+        if (indice < DESTINOS_OBRAS.length - 1) {
+          setIndice((actual) => actual + 1)
+        } else {
+          setFase("closing")
+        }
+        return
+      }
+
+      setFase("done")
+    }, DURACION_BLOQUE_MS)
 
     return () => window.clearTimeout(timer)
   }, [fase, indice])
 
+  const limpiarCaptura = useCallback(() => {
+    if (animationFrameRef.current !== null) {
+      cancelAnimationFrame(animationFrameRef.current)
+      animationFrameRef.current = null
+    }
+    displayStreamRef.current?.getTracks().forEach((track) => track.stop())
+    canvasStreamRef.current?.getTracks().forEach((track) => track.stop())
+    displayStreamRef.current = null
+    canvasStreamRef.current = null
+    recorderRef.current = null
+  }, [])
+
+  const detenerGrabacion = useCallback(() => {
+    const recorder = recorderRef.current
+    if (recorder && recorder.state !== "inactive") {
+      recorder.stop()
+    }
+  }, [])
+
+  // Al terminar el cierre, la grabación se detiene y se descarga sola.
+  useEffect(() => {
+    if (grabando && fase === "done") {
+      detenerGrabacion()
+    }
+  }, [grabando, fase, detenerGrabacion])
+
+  // Si se sale de la página, liberamos cámara/pantalla y el recorder.
+  useEffect(() => {
+    return () => {
+      const recorder = recorderRef.current
+      if (recorder && recorder.state !== "inactive") {
+        recorder.ondataavailable = null
+        recorder.onstop = null
+        recorder.onerror = null
+        recorder.stop()
+      }
+      limpiarCaptura()
+    }
+  }, [limpiarCaptura])
+
   function iniciarRecorrido() {
+    if (enSecuencia || grabando) return
+    setErrorGrabacion(null)
     setIndice(0)
-    setFase("playing")
+    setFase("intro")
   }
 
-  const reproduciendo = fase === "playing"
+  // Recorta la captura de pantalla al marco 9:16 usando un canvas (fallback de Region Capture).
+  const crearStreamRecortado = useCallback((displayStream: MediaStream) => {
+    const marco = marcoRef.current
+    if (!marco) throw new Error("No se encontró el marco 9:16 para recortar la grabación.")
+
+    const video = document.createElement("video")
+    video.srcObject = displayStream
+    video.muted = true
+    video.playsInline = true
+    void video.play()
+
+    const canvas = document.createElement("canvas")
+    canvas.width = 1080
+    canvas.height = 1920
+    const ctx = canvas.getContext("2d")
+    if (!ctx) throw new Error("No se pudo preparar el canvas de grabación.")
+
+    const dibujar = () => {
+      const rect = marco.getBoundingClientRect()
+      const anchoVideo = video.videoWidth || window.innerWidth
+      const altoVideo = video.videoHeight || window.innerHeight
+      const escalaX = anchoVideo / window.innerWidth
+      const escalaY = altoVideo / window.innerHeight
+      const sx = Math.max(0, rect.left * escalaX)
+      const sy = Math.max(0, rect.top * escalaY)
+      const anchoRecorte = Math.min(anchoVideo - sx, rect.width * escalaX)
+      const altoRecorte = Math.min(altoVideo - sy, rect.height * escalaY)
+
+      if (video.readyState >= 2 && anchoRecorte > 0 && altoRecorte > 0) {
+        ctx.drawImage(video, sx, sy, anchoRecorte, altoRecorte, 0, 0, canvas.width, canvas.height)
+      }
+      animationFrameRef.current = requestAnimationFrame(dibujar)
+    }
+
+    dibujar()
+    return canvas.captureStream(30)
+  }, [])
+
+  async function grabarYDescargar() {
+    if (grabando || preparandoGrabacion || enSecuencia) return
+
+    setErrorGrabacion(null)
+    setPreparandoGrabacion(true)
+
+    try {
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        throw new Error("Tu navegador no permite grabar la pantalla. Probá en Chrome o Edge.")
+      }
+
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({
+        video: {
+          displaySurface: "browser",
+          frameRate: { ideal: 30, max: 30 },
+        },
+        audio: false,
+        preferCurrentTab: true,
+      } as DisplayMediaStreamOptions & { preferCurrentTab: boolean })
+
+      displayStreamRef.current = displayStream
+      const videoTrack = displayStream.getVideoTracks()[0]
+      if (!videoTrack) throw new Error("No se recibió la imagen de la pestaña para grabar.")
+
+      // Region Capture recorta el track al marco si Chrome/Edge lo soportan.
+      let salida: MediaStream = displayStream
+      const cropApi = typeof window !== "undefined" ? window.CropTarget : undefined
+
+      if (cropApi?.fromElement && marcoRef.current) {
+        try {
+          const cropTarget = await cropApi.fromElement(marcoRef.current)
+          await videoTrack.applyConstraints({
+            cropTo: cropTarget,
+          } as unknown as MediaTrackConstraints)
+        } catch {
+          salida = crearStreamRecortado(displayStream)
+        }
+      } else {
+        salida = crearStreamRecortado(displayStream)
+      }
+
+      if (salida !== displayStream) {
+        canvasStreamRef.current = salida
+      }
+
+      const { mimeType, extension } = elegirFormatoGrabacion()
+      const recorder = new MediaRecorder(salida, {
+        mimeType,
+        videoBitsPerSecond: 8_000_000,
+      })
+      recorderRef.current = recorder
+      chunksRef.current = []
+
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunksRef.current.push(event.data)
+      }
+
+      recorder.onstop = () => {
+        const blob = new Blob(chunksRef.current, { type: mimeType })
+        chunksRef.current = []
+
+        if (blob.size > 0) {
+          const url = URL.createObjectURL(blob)
+          const enlace = document.createElement("a")
+          enlace.href = url
+          enlace.download = `sanser-envios-reel.${extension}`
+          document.body.appendChild(enlace)
+          enlace.click()
+          enlace.remove()
+          window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+        }
+
+        limpiarCaptura()
+        setGrabando(false)
+      }
+
+      recorder.onerror = () => {
+        setErrorGrabacion("La grabación se interrumpió. Intentá nuevamente.")
+        limpiarCaptura()
+        setGrabando(false)
+      }
+
+      videoTrack.addEventListener("ended", () => {
+        if (recorder.state !== "inactive") recorder.stop()
+      })
+
+      recorder.start(250)
+      setGrabando(true)
+      setIndice(0)
+      setFase("intro")
+    } catch (error) {
+      limpiarCaptura()
+      const nombre = error instanceof DOMException ? error.name : ""
+      if (nombre === "NotAllowedError") {
+        setErrorGrabacion("Cancelaste el permiso para compartir la pestaña.")
+      } else if (nombre === "NotSupportedError") {
+        setErrorGrabacion("La grabación de pantalla no está disponible en este navegador.")
+      } else {
+        setErrorGrabacion(
+          error instanceof Error ? error.message : "No se pudo iniciar la grabación."
+        )
+      }
+    } finally {
+      setPreparandoGrabacion(false)
+    }
+  }
 
   return (
     <main className="relative flex min-h-svh flex-col items-center justify-center gap-4 overflow-hidden bg-[#07080c] px-3 py-4">
@@ -65,6 +308,7 @@ export default function ReelMapaPage() {
 
       {/* Marco vertical 9:16 para grabar el Reel */}
       <div
+        ref={marcoRef}
         className="relative aspect-[9/16] overflow-hidden rounded-[28px] border border-border/60 bg-[#0d0f15] shadow-[0_30px_90px_rgba(0,0,0,0.85)]"
         style={{ width: "min(92vw, calc(82svh * 9 / 16), 520px)" }}
       >
@@ -97,10 +341,10 @@ export default function ReelMapaPage() {
             <MapaFederal
               variant="reel"
               activeDestinoId={destinoActual?.id ?? null}
-              finalView={fase === "done"}
+              finalView={vistaGeneral}
             />
 
-            {reproduciendo && (
+            {fase === "playing" && (
               <div className="absolute right-4 top-3 z-20 rounded-full border border-[#F97316]/40 bg-black/60 px-2.5 py-1 font-mono text-[10px] tracking-[0.18em] text-[#F97316] backdrop-blur-md">
                 {String(indice + 1).padStart(2, "0")} / {String(TOTAL_DESTINOS).padStart(2, "0")}
               </div>
@@ -117,6 +361,7 @@ export default function ReelMapaPage() {
                     src={fotoActual}
                     alt={`Envío a ${destinoActual.ciudad}, ${destinoActual.provincia}`}
                     fill
+                    loading="eager"
                     sizes="520px"
                     className="object-cover"
                   />
@@ -159,8 +404,8 @@ export default function ReelMapaPage() {
               </div>
             )}
 
-            {/* Cierre del recorrido: mapa completo con todos los puntos activos */}
-            {fase === "done" && (
+            {/* Intro y cierre: mapa completo con todos los puntos activos y resumen federal */}
+            {vistaGeneral && (
               <div className="pointer-events-none absolute inset-x-2 bottom-2 z-20 animate-in fade-in slide-in-from-bottom-4 duration-500">
                 <div className="rounded-2xl border border-[#F97316]/45 bg-[#0b0d13]/95 p-4 text-center shadow-2xl shadow-black/80 backdrop-blur-md">
                   <p className="font-mono text-[9px] uppercase tracking-[0.3em] text-gray-400">
@@ -194,8 +439,8 @@ export default function ReelMapaPage() {
                       </p>
                     </div>
                   </div>
-                  <p className="mt-2.5 border-t border-border/30 pt-2 font-mono text-[10px] uppercase tracking-[0.24em] text-gray-300">
-                    Envíos a todo el país
+                  <p className="mt-2.5 border-t border-border/30 pt-2 font-mono text-[10px] uppercase tracking-[0.18em] text-gray-300">
+                    {TOTAL_OBRAS} obras · {TOTAL_DESTINOS} destinos · {PROVINCIAS_ALCANZADAS} provincias
                   </p>
                 </div>
               </div>
@@ -214,19 +459,58 @@ export default function ReelMapaPage() {
         </div>
       </div>
 
-      {/* Botón fuera del marco: desaparece al iniciar el recorrido */}
-      <button
-        type="button"
-        onClick={iniciarRecorrido}
-        aria-hidden={reproduciendo}
-        tabIndex={reproduciendo ? -1 : 0}
-        className={`inline-flex items-center gap-2 rounded-full border border-[#F97316]/40 bg-[#12151e] px-5 py-2.5 font-mono text-[11px] uppercase tracking-[0.18em] text-[#F97316] shadow-lg shadow-black/40 transition-all duration-300 hover:border-[#F97316] hover:bg-[#F97316]/10 ${
-          reproduciendo ? "pointer-events-none translate-y-2 opacity-0" : "opacity-100"
+      {/* Controles fuera del marco: desaparecen durante la secuencia/grabación */}
+      <div
+        className={`flex flex-wrap items-center justify-center gap-3 transition-all duration-300 ${
+          controlesOcultos ? "pointer-events-none translate-y-2 opacity-0" : "opacity-100"
         }`}
       >
-        {fase === "done" ? <RotateCcw className="size-3.5" /> : <Play className="size-3.5" />}
-        {fase === "done" ? "Repetir recorrido Reel" : "Iniciar recorrido Reel"}
-      </button>
+        <button
+          type="button"
+          onClick={iniciarRecorrido}
+          aria-hidden={controlesOcultos}
+          tabIndex={controlesOcultos ? -1 : 0}
+          className="inline-flex items-center gap-2 rounded-full border border-[#F97316]/40 bg-[#12151e] px-5 py-2.5 font-mono text-[11px] uppercase tracking-[0.18em] text-[#F97316] shadow-lg shadow-black/40 transition-all duration-300 hover:border-[#F97316] hover:bg-[#F97316]/10"
+        >
+          {fase === "done" ? <RotateCcw className="size-3.5" /> : <Play className="size-3.5" />}
+          {fase === "done" ? "Repetir recorrido Reel" : "Iniciar recorrido Reel"}
+        </button>
+
+        <button
+          type="button"
+          onClick={grabarYDescargar}
+          disabled={preparandoGrabacion}
+          aria-hidden={controlesOcultos}
+          tabIndex={controlesOcultos ? -1 : 0}
+          className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-[#12151e] px-5 py-2.5 font-mono text-[11px] uppercase tracking-[0.18em] text-gray-200 shadow-lg shadow-black/40 transition-all duration-300 hover:border-[#F97316]/70 hover:text-white disabled:cursor-wait disabled:opacity-70"
+        >
+          {preparandoGrabacion ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <Download className="size-3.5" />
+          )}
+          {preparandoGrabacion ? "Preparando grabación" : "Grabar y Descargar Reel"}
+        </button>
+      </div>
+
+      {/* Espacio reservado para que el marco no se mueva al aparecer el estado de grabación */}
+      <div className="flex min-h-5 items-center justify-center">
+        {grabando ? (
+          <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-gray-400">
+            <span className="size-2 animate-pulse rounded-full bg-red-500" />
+            Grabando Reel · se descarga al finalizar
+          </div>
+        ) : errorGrabacion ? (
+          <p role="alert" className="max-w-md text-center font-mono text-[11px] text-red-400">
+            {errorGrabacion}
+          </p>
+        ) : (
+          <span className="invisible inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
+            <span className="size-2 rounded-full" />
+            Grabando Reel · se descarga al finalizar
+          </span>
+        )}
+      </div>
     </main>
   )
 }
