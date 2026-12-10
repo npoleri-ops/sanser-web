@@ -118,6 +118,22 @@ export const DESTINOS_OBRAS: DestinoObra[] = [
     labelOffset: { x: -4, y: 20 },
   },
   {
+    id: "mendoza",
+    ciudad: "Mendoza",
+    provincia: "Mendoza",
+    obras: 1,
+    coordenadas: { lat: -32.8895, lng: -68.8458 },
+    svgCoords: { x: 154.2, y: 258.0 },
+    pathD: "M 525.6 121.7 Q 320.0 132.0 154.2 258.0",
+    distanciaKm: 1680,
+    estructuras: [
+      "Nuevo envío — Estructura reticulada y cubierta (Dic. 2026)",
+    ],
+    tipoEstructura: "Tinglado Reticulado",
+    imagen: "/obras/Taller/mendoza-1.jpeg",
+    labelOffset: { x: 4, y: 20 },
+  },
+  {
     id: "cordoba",
     ciudad: "Córdoba",
     provincia: "Córdoba",

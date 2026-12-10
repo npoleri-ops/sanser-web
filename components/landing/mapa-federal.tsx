@@ -81,6 +81,7 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
   const provinciasActivas = new Set([
     "misiones",
     "san-juan",
+    "mendoza",
     "cordoba",
     "buenos-aires",
     "rio-negro",
@@ -204,6 +205,7 @@ export function MapaFederal({ onGoEditor }: MapaFederalProps = {}) {
                         (activeDestino.provincia === "Buenos Aires" && prov.id === "buenos-aires") ||
                         (activeDestino.provincia === "Córdoba" && prov.id === "cordoba") ||
                         (activeDestino.provincia === "San Juan" && prov.id === "san-juan") ||
+                        (activeDestino.provincia === "Mendoza" && prov.id === "mendoza") ||
                         (activeDestino.provincia === "Río Negro" && prov.id === "rio-negro"))
 
                     return (
