@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Columns3, FileText, Layers, MessageCircle, SquareStack, Triangle, AlignJustify } from "lucide-react"
+import { Columns3, FileText, Layers, MessageCircle, SquareStack, Triangle, AlignJustify, MoveDiagonal } from "lucide-react"
 import {
   buildQuoteTitle,
   buildWhatsAppMessage,
@@ -28,6 +28,9 @@ export function QuoteCard({ config }: { config: ShedConfig }) {
     { icon: Columns3, label: config.type.includes("varillas") ? "Columnas reticuladas (Varilla)" : "Columnas reticuladas", value: `${c.columnas} u.` },
     { icon: Triangle, label: config.type.includes("varillas") ? "Cabreadas reticuladas (Varilla)" : "Cabreadas principales", value: `${c.cabreadas} u.` },
     { icon: AlignJustify, label: "Líneas de correas (Perfil C)", value: `${c.correas} u.` },
+    ...(c.tensores > 0
+      ? [{ icon: MoveDiagonal, label: "Tensores de arriostramiento", value: `${c.tensores} u.` }]
+      : []),
     { icon: SquareStack, label: "Superficie de techo", value: `${c.superficieTecho} m²` },
     { icon: Layers, label: "Superficie de planta", value: `${c.superficiePlanta} m²` },
   ]
@@ -114,7 +117,10 @@ export function QuoteCard({ config }: { config: ShedConfig }) {
           <p className="font-mono text-[11px] uppercase leading-relaxed tracking-wide text-muted-foreground">
             {config.width}m × {config.length}m × {config.height}m ·{" "}
             <span className="text-foreground">{TYPE_LABEL[config.type]}</span> ·{" "}
-            {SHEET_LABEL[config.sheet]}
+            {SHEET_LABEL[config.sheet]} ·{" "}
+            <span className="text-foreground">
+              {c.tensores > 0 ? "con tensores" : "sin tensores"}
+            </span>
           </p>
         </div>
 

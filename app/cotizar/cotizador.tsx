@@ -9,7 +9,7 @@ import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
 import dynamic from "next/dynamic"
 import { cn } from "@/lib/utils"
-import { CONTACT, DEFAULT_CONFIG, TYPE_LABEL, SHEET_LABEL, buildQuoteTitle, ShedType, type ShedConfig, type RoofColor, type PasoMontaje, getGuiaMontaje, getMontajeVideo, computeMateriales, getDoorsCount, withDoorsCount, getLateral, withLateral, getFrente, getFondo, withFrente, withFondo, LATERAL_LABEL, LATERAL_DESCRIPTION, LATERAL_SHORT_LABEL, EXTREMO_DESCRIPTION, type LateralType } from "@/lib/shed-config"
+import { CONTACT, DEFAULT_CONFIG, TYPE_LABEL, SHEET_LABEL, buildQuoteTitle, ShedType, type ShedConfig, type RoofColor, type PasoMontaje, getGuiaMontaje, getMontajeVideo, computeMateriales, getDoorsCount, withDoorsCount, getLateral, withLateral, getFrente, getFondo, withFrente, withFondo, getTensores, getTensoresCantidad, LATERAL_LABEL, LATERAL_DESCRIPTION, LATERAL_SHORT_LABEL, EXTREMO_DESCRIPTION, type LateralType } from "@/lib/shed-config"
 import { BarraSecuencia } from "@/components/three/barra-secuencia"
 import { registrarLead, trackLead } from "@/lib/crm/track"
 import { problemaDeContacto } from "@/lib/crm/contacto"
@@ -111,6 +111,17 @@ export function generarMaterialesDespacho(config: ShedConfig): MaterialDespachoI
       cantidad: arandelaKg,
       notas: "Sellado hidrófugo de cubierta",
     },
+    ...(computo.tensores > 0
+      ? [
+          {
+            id: "mat-tensores",
+            descripcion: "Tensores de arriostramiento (cruces de San Andrés)",
+            unidad: "unid",
+            cantidad: computo.tensores,
+            notas: "Tirantes regulables en laterales metálicos",
+          },
+        ]
+      : []),
   ]
 }
 
@@ -144,6 +155,7 @@ const INITIAL_PRICES = {
   varilla16: 0,
   varilla12: 0,
   varilla8: 0,
+  tensor: 0,
 }
 type Prices = typeof INITIAL_PRICES
 
@@ -325,6 +337,8 @@ const calcularPresupuesto = (currentConfig: ShedConfig, currentPrices: Prices) =
 
   const doorsCount = getDoorsCount(currentConfig);
   const precioPuerta = 320000; // Puerta de acceso peatonal 0.90x2.05m con marco reforzado y cerradura
+  const tensoresCantidad = getTensoresCantidad(currentConfig);
+  const precioTensor = currentPrices.tensor || 28000; // Tirante con tensor regulable
 
   const nuevoTitulo = buildQuoteTitle(currentConfig);
   const sheetLabel = SHEET_LABEL[currentConfig.sheet] || "Cincalum T-110";
@@ -403,6 +417,16 @@ const calcularPresupuesto = (currentConfig: ShedConfig, currentPrices: Prices) =
     });
   }
 
+  if (tensoresCantidad > 0) {
+    nuevosItems.push({
+      id: "tensores",
+      description: "Tensores de arriostramiento (cruces de San Andrés)",
+      unit: "unid",
+      quantity: tensoresCantidad,
+      price: precioTensor,
+    });
+  }
+
   nuevosItems.push({
     id: "flete-2",
     description: "Transporte / Flete / Instalación",
@@ -436,6 +460,12 @@ const calcularPresupuesto = (currentConfig: ShedConfig, currentPrices: Prices) =
   if (murosExistentes.length > 0) {
     const etiqueta = murosExistentes.length > 1 ? "muros existentes" : "muro existente";
     nuevoDetalle += ` / Apoya sobre ${etiqueta} en ${murosExistentes.join(", ")} (sin columnas metálicas ni chapa).`;
+  }
+
+  if (tensoresCantidad > 0) {
+    nuevoDetalle += ` / Incluye ${tensoresCantidad} tensores de arriostramiento (cruces de San Andrés) en los laterales.`;
+  } else {
+    nuevoDetalle += " / Sin tensores de arriostramiento.";
   }
 
   if (doorsCount > 0) {
@@ -940,6 +970,8 @@ export function Cotizador({
       localStorage.removeItem('sanser_doors_count')
       const storedGate = localStorage.getItem('sanser_gate') === '1'
       const storedGateBack = localStorage.getItem('sanser_gate_back') === '1'
+      // Los tensores vienen incluidos salvo que se hayan desactivado explícitamente.
+      const storedTensores = localStorage.getItem('sanser_tensores') !== '0'
       if (storedAncho && storedLargo && storedAlto) {
         setConfig(prev => ({
           ...prev,
@@ -962,6 +994,7 @@ export function Cotizador({
           colorChapa: validColor,
           gate: storedGate,
           gateBack: storedGateBack,
+          tensores: storedTensores,
         }))
       }
     } catch (e) {
@@ -991,11 +1024,12 @@ export function Cotizador({
       localStorage.setItem('sanser_wall_back', fondo === 'chapa' ? '1' : '0')
       localStorage.setItem('sanser_gate', config.gate ? '1' : '0')
       localStorage.setItem('sanser_gate_back', config.gateBack ? '1' : '0')
+      localStorage.setItem('sanser_tensores', getTensores(config) ? '1' : '0')
       localStorage.setItem('sanser_color_chapa', config.colorChapa ?? config.color ?? 'cincalum')
     } catch (e) {
       console.error("Error al guardar localStorage", e)
     }
-  }, [hydrated, config.width, config.length, config.height, config.lateralIzquierdo, config.lateralDerecho, config.frente, config.fondo, config.color, config.colorChapa, config.gate, config.gateBack])
+  }, [hydrated, config.width, config.length, config.height, config.lateralIzquierdo, config.lateralDerecho, config.frente, config.fondo, config.color, config.colorChapa, config.gate, config.gateBack, config.tensores])
 
   const fetchCSV = useCallback(async (forceRefresh = false) => {
     setIsLoadingPrices(true)
@@ -1045,6 +1079,7 @@ export function Cotizador({
         else if (textMatch.includes('varilla') && textMatch.includes('16')) (newPrices as any).varilla16 = p
         else if (textMatch.includes('varilla') && textMatch.includes('12')) newPrices.varilla12 = p
         else if (textMatch.includes('varilla') && textMatch.includes('8')) newPrices.varilla8 = p
+        else if (textMatch.includes('tensor')) newPrices.tensor = p
       })
 
       console.log("DETALLE MATERIALES CSV MAREADOS:", newPrices)
@@ -2625,6 +2660,42 @@ export function Cotizador({
                       </span>
                     </div>
                   ))}
+                </div>
+              </div>
+
+              {/* Tensores de arriostramiento */}
+              <div className="space-y-2 pt-2 border-t border-border/60">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-input bg-background/60 p-3">
+                  <div className="min-w-0">
+                    <span className="block text-xs font-bold uppercase text-foreground/80">
+                      Tensores de arriostramiento
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      Cruces de San Andrés en los laterales metálicos. Excluilos si el cliente no los lleva.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setConfig(prev => ({ ...prev, tensores: !getTensores(prev) }))}
+                    aria-pressed={getTensores(config)}
+                    className={cn(
+                      "inline-flex items-center gap-2 h-8 px-2.5 rounded-md border text-xs font-semibold transition-all cursor-pointer select-none shrink-0",
+                      getTensores(config)
+                        ? "bg-primary/10 border-primary/40 text-primary hover:bg-primary/20"
+                        : "bg-muted/50 border-border text-muted-foreground hover:bg-muted"
+                    )}
+                  >
+                    <div className={cn(
+                      "w-6 h-3.5 rounded-full transition-colors relative p-0.5 shrink-0",
+                      getTensores(config) ? "bg-primary" : "bg-muted-foreground/30"
+                    )}>
+                      <div className={cn(
+                        "w-2.5 h-2.5 rounded-full bg-white transition-transform shadow-xs",
+                        getTensores(config) ? "translate-x-2.5" : "translate-x-0"
+                      )} />
+                    </div>
+                    <span>{getTensores(config) ? "Incluir: Sí" : "Incluir: No"}</span>
+                  </button>
                 </div>
               </div>
 

@@ -14,6 +14,7 @@ import {
   getFondo,
   getFrente,
   getLateral,
+  getTensores,
   withFondo,
   withFrente,
   withLateral,
@@ -448,6 +449,15 @@ export function Controls({ config, update, updateMany }: Props) {
             ))}
           </div>
         </div>
+      </Group>
+
+      <Group label="Estructura">
+        <Toggle
+          label="Tensores de arriostramiento"
+          desc="Cruces de San Andrés con tensores en los laterales metálicos"
+          checked={getTensores(config)}
+          onChange={(v) => update("tensores", v)}
+        />
       </Group>
 
       <Group label="Cerramientos">

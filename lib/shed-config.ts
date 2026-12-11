@@ -31,6 +31,7 @@ export interface ShedConfig {
   gate: boolean // portón frontal
   gateBack: boolean // portón trasero
   centralColumns?: boolean // columnas intermedias de apoyo (1 agua)
+  tensores?: boolean // cruces de San Andrés / tirantes de arriostramiento
 }
 
 export const DEFAULT_CONFIG: ShedConfig = {
@@ -60,6 +61,9 @@ export const DEFAULT_CONFIG: ShedConfig = {
   gate: false,
   gateBack: false,
   centralColumns: false,
+  // Los tensores de arriostramiento vienen incluidos por defecto: el usuario
+  // puede excluirlos desde el configurador o el cotizador.
+  tensores: true,
 }
 
 export const LATERAL_LABEL: Record<LateralType, string> = {
@@ -209,6 +213,22 @@ export function withDoorsCount(config: ShedConfig, count: number): ShedConfig {
   }
 }
 
+/**
+ * Tensores de arriostramiento (cruces de San Andrés en los laterales).
+ * Los presupuestos viejos no guardaban el campo: se interpretan como incluidos.
+ */
+export function getTensores(config: Pick<ShedConfig, "tensores"> | null | undefined): boolean {
+  return config?.tensores !== false
+}
+
+/** Cantidad de tirantes: dos diagonales por lateral metálico. */
+export function getTensoresCantidad(config: ShedConfig): number {
+  if (!getTensores(config)) return 0
+  const izquierdo = getLateral(config, "izquierdo") === "muro" ? 0 : 2
+  const derecho = getLateral(config, "derecho") === "muro" ? 0 : 2
+  return izquierdo + derecho
+}
+
 export const DEFAULT_SHED_CONFIG = DEFAULT_CONFIG
 
 export const LIMITS = {
@@ -261,6 +281,7 @@ export interface Computo {
   superficieTecho: number
   superficiePlanta: number
   correas: number
+  tensores: number
 }
 
 export function computeMateriales(config: ShedConfig): Computo {
@@ -305,6 +326,7 @@ export function computeMateriales(config: ShedConfig): Computo {
     superficiePlanta: Math.round(superficiePlanta),
     superficieTecho: Math.round(superficieTecho),
     correas,
+    tensores: getTensoresCantidad(config),
   }
 }
 
@@ -388,6 +410,7 @@ export function buildWhatsAppMessage(
   }
   msg += `- Portón frontal: ${config.gate ? "Sí" : "No"}\n`
   msg += `- Portón trasero: ${config.gateBack ? "Sí" : "No"}\n`
+  msg += `- Tensores de arriostramiento: ${getTensores(config) ? "Sí" : "No"}\n`
 
   if (client) {
     msg += `\n*MIS DATOS DE CONTACTO:*\n`
@@ -480,6 +503,15 @@ export function getGuiaMontaje(config: ShedConfig): PasoMontaje[] {
   ]
 
   let numeroPaso = 6
+
+  // Si la variante se cotiza sin tensores, el paso de cabreadas lo aclara para
+  // que la guía de montaje no pida instalar cruces que no van en el pedido.
+  if (!getTensores(config)) {
+    pasos[2] = {
+      ...pasos[2],
+      descripcion: `${pasos[2].descripcion} Esta variante se entrega sin tensores de arriostramiento: la rigidización se resuelve con los pórticos y las correas.`,
+    }
+  }
 
   // Cerramientos laterales
   if (hasLeft || hasRight) {

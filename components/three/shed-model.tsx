@@ -11,6 +11,7 @@ import {
   getFondo,
   getFrente,
   getLateral,
+  getTensores,
 } from "@/lib/shed-config"
 
 // Shared unit geometry -> every beam reuses it (scaled), keeping draw setup cheap.
@@ -246,6 +247,7 @@ interface Built {
   columns: Seg[]
   trusses: Seg[]
   roof: Seg[] // purlins + bracing that reveal with roof
+  tensores: Seg[] // cruces de San Andrés (opcionales)
   panels: { pos: [number, number, number]; rot: [number, number, number]; w: number; l: number }[]
   walls: { pos: [number, number, number]; rot: [number, number, number]; shape: THREE.Shape }[]
   muros: {
@@ -317,6 +319,7 @@ function useBuilt(config: ShedConfig): Built {
     const columns: Seg[] = []
     const trusses: Seg[] = []
     const roof: Seg[] = []
+    const tensores: Seg[] = []
     const flanges: Built["flanges"] = []
     const flashings: Built["flashings"] = []
 
@@ -558,21 +561,24 @@ function useBuilt(config: ShedConfig): Built {
     const hasFrontWall = frente === "chapa"
     const hasBackWall = fondo === "chapa"
 
-    if (framesZ.length >= 2) {
+    // Cruces de San Andrés en los laterales (tensores opcionales).
+    // Se arman en el primer módulo de cada lateral metálico.
+    if (framesZ.length >= 2 && getTensores(config)) {
       const z0 = framesZ[0]
       const z1 = framesZ[1]
       // Move to inner flange if walls are present so they don't clip through the exterior cladding
       const bracingLeftX = hasLeftWall ? -halfW + colDepth/2 : -halfW
       const bracingRightX = hasRightWall ? halfW - colDepth/2 : halfW
+      const tensorT = 0.035
 
       // Sobre un muro existente no hace falta arriostramiento lateral metálico.
       if (lateralIzquierdo !== "muro") {
-        roof.push([v(bracingLeftX, 0.5, z0), v(bracingLeftX, eaveL, z1), webT])
-        roof.push([v(bracingLeftX, eaveL, z0), v(bracingLeftX, 0.5, z1), webT])
+        tensores.push([v(bracingLeftX, 0.5, z0), v(bracingLeftX, eaveL, z1), tensorT])
+        tensores.push([v(bracingLeftX, eaveL, z0), v(bracingLeftX, 0.5, z1), tensorT])
       }
       if (lateralDerecho !== "muro") {
-        roof.push([v(bracingRightX, 0.5, z0), v(bracingRightX, eaveR, z1), webT])
-        roof.push([v(bracingRightX, eaveR, z0), v(bracingRightX, 0.5, z1), webT])
+        tensores.push([v(bracingRightX, 0.5, z0), v(bracingRightX, eaveR, z1), tensorT])
+        tensores.push([v(bracingRightX, eaveR, z0), v(bracingRightX, 0.5, z1), tensorT])
       }
     }
 
@@ -817,7 +823,7 @@ function useBuilt(config: ShedConfig): Built {
       }
     }
 
-    return { slab: { w: W, l: L }, bases, columns, trusses, roof, panels, walls, muros, flanges, flashings, doors }
+    return { slab: { w: W, l: L }, bases, columns, trusses, roof, tensores, panels, walls, muros, flanges, flashings, doors }
   }, [config])
 }
 
@@ -926,7 +932,7 @@ export function ShedModel({ config, animated = false, showSlab = true, onCycle, 
         opacity: animated ? 0 : 1,
       })
     }
-    return { bases: make(), columns: make(), trusses: make(), purlins: make(), muro: makeMuro() }
+    return { bases: make(), columns: make(), trusses: make(), purlins: make(), tensores: make(), muro: makeMuro() }
   }, [animated])
 
   const { roofMat, wallMat } = useMemo(() => {
@@ -1056,6 +1062,7 @@ export function ShedModel({ config, animated = false, showSlab = true, onCycle, 
   const gColumns = useRef<THREE.Group>(null)
   const gMuros = useRef<THREE.Group>(null)
   const gTrusses = useRef<THREE.Group>(null)
+  const gTensores = useRef<THREE.Group>(null)
   const gPurlins = useRef<THREE.Group>(null)
   const gCovering = useRef<THREE.Group>(null)
   const tRef = useRef(0)
@@ -1102,6 +1109,7 @@ export function ShedModel({ config, animated = false, showSlab = true, onCycle, 
     apply(gMuros.current, mats.muro, 0.2, -3)
     // Phase 2: Trusses (Cabreadas)
     apply(gTrusses.current, mats.trusses, 1, 6)
+    apply(gTensores.current, mats.tensores, 1.2, 4)
     // Phase 3: Purlins (Correas)
     apply(gPurlins.current, mats.purlins, 2, 6)
     // Phase 4: Roof covering (Chapas)
@@ -1114,6 +1122,7 @@ export function ShedModel({ config, animated = false, showSlab = true, onCycle, 
   const visBase     = !enSecuencia || s >= 1
   const visColumnas = !enSecuencia || s >= 2
   const visTrusses  = !enSecuencia || s >= 3
+  const visTensores = !enSecuencia || s >= 3
   const visPurlins  = !enSecuencia || s >= 4
   const visCubierta = !enSecuencia || s >= 5
   const visCierres  = !enSecuencia || s >= 6
@@ -1150,6 +1159,10 @@ export function ShedModel({ config, animated = false, showSlab = true, onCycle, 
             <boxGeometry args={[f.w, f.h, f.d]} />
           </mesh>
         ))}
+      </group>
+
+      <group ref={gTensores} visible={visTensores}>
+        <Beams segs={built.tensores} material={mats.tensores} isRound />
       </group>
 
       <group ref={gPurlins} visible={visPurlins}>

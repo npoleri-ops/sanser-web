@@ -3,12 +3,13 @@
 import { useState, useEffect } from "react"
 import Image from "next/image"
 import dynamic from "next/dynamic"
-import { ArrowRight, Boxes, Factory, HardHat, Ruler, Wrench, MessageCircle } from "lucide-react"
+import { ArrowRight, Boxes, MessageCircle } from "lucide-react"
 import { Footer } from "@/components/site/footer"
 import { Button } from "@/components/ui/button"
 import { openWhatsAppModal } from "@/components/site/whatsapp-modal"
 import { RoofTrussBlueprint } from "@/components/landing/roof-truss-blueprint"
 import { ContactForm } from "@/components/landing/contact-form"
+import { ServiciosSection } from "@/components/landing/servicios-section"
 
 // Dynamic import: never run HeroScene on the server (Three.js / WebGL)
 const HeroScene = dynamic(
@@ -16,33 +17,6 @@ const HeroScene = dynamic(
   { ssr: false, loading: () => <div className="h-full w-full bg-[#0d0e11]" /> },
 )
 
-const ColumnDetailScene = dynamic(
-  () => import("@/components/three/column-detail-scene").then((m) => ({ default: m.ColumnDetailScene })),
-  { ssr: false, loading: () => <div className="h-full w-full bg-[#0d0e11] animate-pulse" /> },
-)
-
-const SERVICIOS = [
-  {
-    icon: Ruler,
-    title: "Diseño a Medida",
-    desc: "Calculamos y proyectamos cada tinglado según tu terreno, uso y luces libres requeridas.",
-  },
-  {
-    icon: Factory,
-    title: "Perfiles C Reticulados",
-    desc: "Fabricamos columnas y cabreadas reticuladas en perfil C conformado, livianas y de alta resistencia.",
-  },
-  {
-    icon: Wrench,
-    title: "Fabricación Propia",
-    desc: "Corte, armado, soldadura y pintura en nuestro taller con control de calidad en cada etapa.",
-  },
-  {
-    icon: HardHat,
-    title: "Montaje en Obra",
-    desc: "Servicio completo de instalación con equipo propio: fundaciones, izaje y colocación de cubierta.",
-  },
-]
 
 import { ObrasSection } from "@/components/landing/obras-section"
 import { MapaFederal } from "@/components/landing/mapa-federal"
@@ -113,50 +87,7 @@ export function LandingPage({ onGoEditor }: { onGoEditor: () => void }) {
       </section>
 
       {/* NOSOTROS & SERVICIOS */}
-      <section id="nosotros" className="relative overflow-hidden border-t border-border/40 py-20 lg:py-32">
-        {/* Cinematic 3D Background */}
-        <div className="absolute inset-0 z-0 opacity-30 pointer-events-none bg-[#0d0e11]">
-          {canRender3D && <ColumnDetailScene />}
-        </div>
-        
-        {/* Overlay gradient for text legibility */}
-        <div className="absolute inset-0 z-0 bg-gradient-to-t from-background via-background/60 to-transparent pointer-events-none" />
-
-        <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6">
-          <div className="mx-auto max-w-3xl text-center">
-            <span className="font-mono text-xs uppercase tracking-[0.25em] text-[#F97316]">
-              Nosotros
-            </span>
-            <h2 className="mt-4 text-balance font-display text-4xl font-700 uppercase leading-tight text-foreground sm:text-5xl">
-              Metalúrgica especializada en tinglados
-            </h2>
-            <p className="mt-6 text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
-              En SANSER Metalúrgica fabricamos estructuras a medida en perfiles C conformados y
-              reticulados. Del cálculo estructural al montaje final, controlamos todo el proceso
-              para entregar galpones a 2 aguas y a 1 agua robustos, prolijos y listos para instalar.
-            </p>
-          </div>
-        </div>
-
-        <div className="relative z-10 mx-auto mt-20 max-w-7xl grid gap-4 sm:grid-cols-2 lg:grid-cols-4 px-4 sm:px-6">
-          {SERVICIOS.map((s) => (
-            <div
-              key={s.title}
-              className="group rounded-lg border border-border bg-[#12141a] p-6 transition-all duration-200 hover:-translate-y-1 hover:border-[#F97316]/50"
-            >
-              <div className="flex size-11 items-center justify-center rounded-sm bg-[#1E293B] border border-[#F97316]/20 text-[#F97316] transition-colors group-hover:bg-[#F97316] group-hover:text-white">
-                <s.icon className="size-5" />
-              </div>
-              <h3 className="mt-4 font-display text-lg font-600 uppercase tracking-wide text-foreground group-hover:text-white transition-colors">
-                {s.title}
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground group-hover:text-gray-300 transition-colors">
-                {s.desc}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
+      <ServiciosSection />
 
       {/* OBRAS */}
       <ObrasSection onGoEditor={onGoEditor} />
